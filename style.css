@@ -47,6 +47,10 @@ window {
   background: transparent;
 }
 
+.download-area {
+  padding: 10px;
+}
+
 .boxed-list row {
   margin-bottom: 8px;
   border-radius: 10px;

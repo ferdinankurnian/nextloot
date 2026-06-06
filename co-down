@@ -128,7 +128,7 @@ class CoDownWindow(Adw.ApplicationWindow):
         folder_button.add_css_class("flat")
         folder_button.set_popover(self.build_folder_popover())
 
-        self.output_format = "mp3"
+        self.output_format = "mp4"
         self.format_button = Gtk.MenuButton(label=self.output_format)
         self.format_button.add_css_class("format-button")
         self.format_button.set_popover(self.build_format_popover())
@@ -149,6 +149,7 @@ class CoDownWindow(Adw.ApplicationWindow):
         scroller = Gtk.ScrolledWindow()
         scroller.set_vexpand(True)
         scroller.set_child(self.list_box)
+        scroller.add_css_class("download-area")
 
         empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         empty.set_vexpand(True)
