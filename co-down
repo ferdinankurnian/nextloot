@@ -18,15 +18,17 @@ FORMAT_GROUPS = {
     "Audio": ["mp3", "flac", "wav", "m4a", "opus"],
 }
 
+AUDIO_ARTWORK_ARGS = ["--embed-thumbnail", "--embed-metadata", "--convert-thumbnails", "jpg"]
+
 FORMATS = {
     "mp4": ["-f", "bv*+ba/b", "--merge-output-format", "mp4"],
     "mkv": ["-f", "bv*+ba/b", "--merge-output-format", "mkv"],
     "webm": ["-f", "bv*+ba/b", "--merge-output-format", "webm"],
-    "mp3": ["-x", "--audio-format", "mp3", "--audio-quality", "0"],
-    "flac": ["-x", "--audio-format", "flac"],
-    "wav": ["-x", "--audio-format", "wav"],
-    "m4a": ["-x", "--audio-format", "m4a"],
-    "opus": ["-x", "--audio-format", "opus"],
+    "mp3": ["-x", "--audio-format", "mp3", "--audio-quality", "0", *AUDIO_ARTWORK_ARGS],
+    "flac": ["-x", "--audio-format", "flac", *AUDIO_ARTWORK_ARGS],
+    "wav": ["-x", "--audio-format", "wav", *AUDIO_ARTWORK_ARGS],
+    "m4a": ["-x", "--audio-format", "m4a", *AUDIO_ARTWORK_ARGS],
+    "opus": ["-x", "--audio-format", "opus", *AUDIO_ARTWORK_ARGS],
 }
 
 

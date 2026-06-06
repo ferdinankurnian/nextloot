@@ -9,6 +9,7 @@ Small GTK wrapper for `yt-dlp`.
 - Save folder defaults to `~/Downloads`.
 - Output formats: `mp3`, `flac`, `wav`, `m4a`, `opus`, `mp4`, `mkv`, `webm`.
 - Starts every download immediately; no queue or concurrency setting.
+- Embeds artwork and metadata in audio files when the source provides it.
 - Uses `ffmpeg` for audio conversion and video merging.
 
 ## Run
