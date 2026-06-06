@@ -8,6 +8,7 @@ Small GTK wrapper for `yt-dlp`.
 - Supports single videos and playlists.
 - Save folder defaults to `~/Downloads`.
 - Output formats: `mp3`, `flac`, `wav`, `m4a`, `opus`, `mp4`, `mkv`, `webm`.
+- Video downloads can pick `best`, `2160p`, `1440p`, `1080p`, `720p`, `480p`, or `360p`.
 - Starts every download immediately; no queue or concurrency setting.
 - Embeds artwork and metadata in audio files when the source provides it.
 - Uses `ffmpeg` for audio conversion and video merging.

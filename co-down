@@ -18,12 +18,23 @@ FORMAT_GROUPS = {
     "Audio": ["mp3", "flac", "wav", "m4a", "opus"],
 }
 
+VIDEO_FORMATS = set(FORMAT_GROUPS["Video"])
+RESOLUTIONS = {
+    "best": "bv*+ba/b",
+    "2160p": "bv*[height<=2160]+ba/b",
+    "1440p": "bv*[height<=1440]+ba/b",
+    "1080p": "bv*[height<=1080]+ba/b",
+    "720p": "bv*[height<=720]+ba/b",
+    "480p": "bv*[height<=480]+ba/b",
+    "360p": "bv*[height<=360]+ba/b",
+}
+
 AUDIO_ARTWORK_ARGS = ["--embed-thumbnail", "--embed-metadata", "--convert-thumbnails", "jpg"]
 
 FORMATS = {
-    "mp4": ["-f", "bv*+ba/b", "--merge-output-format", "mp4"],
-    "mkv": ["-f", "bv*+ba/b", "--merge-output-format", "mkv"],
-    "webm": ["-f", "bv*+ba/b", "--merge-output-format", "webm"],
+    "mp4": ["--merge-output-format", "mp4"],
+    "mkv": ["--merge-output-format", "mkv"],
+    "webm": ["--merge-output-format", "webm"],
     "mp3": ["-x", "--audio-format", "mp3", "--audio-quality", "0", *AUDIO_ARTWORK_ARGS],
     "flac": ["-x", "--audio-format", "flac", *AUDIO_ARTWORK_ARGS],
     "wav": ["-x", "--audio-format", "wav", *AUDIO_ARTWORK_ARGS],
@@ -33,10 +44,11 @@ FORMATS = {
 
 
 class DownloadRow(Gtk.ListBoxRow):
-    def __init__(self, url, output_format):
+    def __init__(self, url, output_format, resolution=None):
         super().__init__()
         self.url = url
         self.output_format = output_format
+        self.resolution = resolution
         self.cancel_event = threading.Event()
         self.process = None
 
@@ -52,7 +64,10 @@ class DownloadRow(Gtk.ListBoxRow):
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.title = Gtk.Label(label=url, xalign=0)
         self.title.set_ellipsize(3)
-        self.badge = Gtk.Label(label=output_format.upper())
+        badge_text = output_format.upper()
+        if resolution:
+            badge_text = f"{badge_text} {resolution}"
+        self.badge = Gtk.Label(label=badge_text)
         self.badge.add_css_class("badge")
         self.cancel_button = Gtk.Button(icon_name="process-stop-symbolic")
         self.cancel_button.set_tooltip_text("Cancel download")
@@ -133,6 +148,11 @@ class CoDownWindow(Adw.ApplicationWindow):
         self.format_button.add_css_class("format-button")
         self.format_button.set_popover(self.build_format_popover())
 
+        self.resolution = "best"
+        self.resolution_button = Gtk.MenuButton(label=self.resolution)
+        self.resolution_button.add_css_class("resolution-button")
+        self.resolution_button.set_popover(self.build_resolution_popover())
+
         add_button = Gtk.Button(label="Download")
         add_button.add_css_class("suggested-action")
         add_button.connect("clicked", self.start_downloads)
@@ -140,6 +160,7 @@ class CoDownWindow(Adw.ApplicationWindow):
         controls.append(folder_button)
         controls.append(self.url_entry)
         controls.append(self.format_button)
+        controls.append(self.resolution_button)
         controls.append(add_button)
         page.append(controls)
 
@@ -233,9 +254,33 @@ class CoDownWindow(Adw.ApplicationWindow):
         popover.set_child(root)
         return popover
 
+    def build_resolution_popover(self):
+        popover = Gtk.Popover()
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        root.set_margin_top(6)
+        root.set_margin_bottom(6)
+        root.set_margin_start(6)
+        root.set_margin_end(6)
+
+        for resolution in RESOLUTIONS:
+            button = Gtk.Button(label=resolution)
+            button.add_css_class("flat")
+            button.add_css_class("format-menu-item")
+            button.connect("clicked", self.choose_resolution, resolution, popover)
+            root.append(button)
+
+        popover.set_child(root)
+        return popover
+
     def choose_format(self, _button, output_format, popover):
         self.output_format = output_format
         self.format_button.set_label(output_format)
+        self.resolution_button.set_visible(output_format in VIDEO_FORMATS)
+        popover.popdown()
+
+    def choose_resolution(self, _button, resolution, popover):
+        self.resolution = resolution
+        self.resolution_button.set_label(resolution)
         popover.popdown()
 
     def start_downloads(self, *_args):
@@ -245,8 +290,9 @@ class CoDownWindow(Adw.ApplicationWindow):
             return
 
         output_format = self.selected_format()
+        resolution = self.resolution if output_format in VIDEO_FORMATS else None
         for url in urls:
-            row = DownloadRow(url, output_format)
+            row = DownloadRow(url, output_format, resolution)
             row.cancel_button.connect("clicked", self.cancel_row, row)
             self.list_box.prepend(row)
             threading.Thread(target=self.download, args=(row,), daemon=True).start()
@@ -277,12 +323,13 @@ class CoDownWindow(Adw.ApplicationWindow):
         GLib.idle_add(row.set_status, "Starting...")
 
         output_template = str(Path(self.output_dir) / "%(title)s.%(ext)s")
+        format_args = self.format_args(row.output_format, row.resolution)
         command = [
             "yt-dlp",
             "--newline",
             "-o",
             output_template,
-            *FORMATS[row.output_format],
+            *format_args,
             row.url,
         ]
 
@@ -326,6 +373,13 @@ class CoDownWindow(Adw.ApplicationWindow):
     def parse_percent(line):
         match = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
         return float(match.group(1)) if match else None
+
+    @staticmethod
+    def format_args(output_format, resolution):
+        args = [*FORMATS[output_format]]
+        if output_format in VIDEO_FORMATS:
+            args = ["-f", RESOLUTIONS[resolution or "best"], *args]
+        return args
 
 
 class CoDownApp(Adw.Application):

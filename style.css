@@ -17,6 +17,10 @@ window {
   min-width: 74px;
 }
 
+.resolution-button {
+  min-width: 82px;
+}
+
 .format-menu-item {
   min-width: 96px;
   min-height: 34px;
