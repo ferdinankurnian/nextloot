@@ -1,0 +1,74 @@
+window {
+  background: #141618;
+}
+
+.title {
+  font-weight: 700;
+}
+
+.input-panel {
+  padding: 6px 8px;
+  border-radius: 0;
+  background: alpha(white, 0.055);
+  border-bottom: 1px solid alpha(white, 0.07);
+}
+
+.format-button {
+  min-width: 74px;
+}
+
+.format-menu-item {
+  min-width: 96px;
+  min-height: 34px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.format-menu-item label {
+  margin-left: 0;
+}
+
+.menu-section {
+  margin: 5px 8px 3px;
+  color: alpha(white, 0.48);
+  font-size: 0.82em;
+  font-weight: 700;
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: alpha(#6ee7b7, 0.18);
+  color: #a7f3d0;
+  font-weight: 700;
+}
+
+.boxed-list {
+  background: transparent;
+}
+
+.boxed-list row {
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: alpha(white, 0.045);
+  box-shadow:
+    inset 0 0 0 1px alpha(white, 0.065),
+    0 1px 2px alpha(black, 0.18);
+}
+
+.boxed-list row:hover {
+  background: alpha(white, 0.065);
+}
+
+row.success progressbar trough progress {
+  background: #22c55e;
+}
+
+row.error progressbar trough progress {
+  background: #ef4444;
+}
+
+entry,
+button {
+  min-height: 0;
+}

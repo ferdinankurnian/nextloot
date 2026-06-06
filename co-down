@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+
+import re
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gio, Gtk
+
+
+FORMAT_GROUPS = {
+    "Video": ["mp4", "mkv", "webm"],
+    "Audio": ["mp3", "flac", "wav", "m4a", "opus"],
+}
+
+FORMATS = {
+    "mp4": ["-f", "bv*+ba/b", "--merge-output-format", "mp4"],
+    "mkv": ["-f", "bv*+ba/b", "--merge-output-format", "mkv"],
+    "webm": ["-f", "bv*+ba/b", "--merge-output-format", "webm"],
+    "mp3": ["-x", "--audio-format", "mp3", "--audio-quality", "0"],
+    "flac": ["-x", "--audio-format", "flac"],
+    "wav": ["-x", "--audio-format", "wav"],
+    "m4a": ["-x", "--audio-format", "m4a"],
+    "opus": ["-x", "--audio-format", "opus"],
+}
+
+
+class DownloadRow(Gtk.ListBoxRow):
+    def __init__(self, url, output_format):
+        super().__init__()
+        self.url = url
+        self.output_format = output_format
+        self.cancel_event = threading.Event()
+        self.process = None
+
+        self.set_selectable(False)
+        self.set_activatable(False)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        root.set_margin_top(12)
+        root.set_margin_bottom(12)
+        root.set_margin_start(12)
+        root.set_margin_end(12)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.title = Gtk.Label(label=url, xalign=0)
+        self.title.set_ellipsize(3)
+        self.badge = Gtk.Label(label=output_format.upper())
+        self.badge.add_css_class("badge")
+        self.cancel_button = Gtk.Button(icon_name="process-stop-symbolic")
+        self.cancel_button.set_tooltip_text("Cancel download")
+        self.cancel_button.add_css_class("flat")
+
+        header.append(self.title)
+        header.append(self.badge)
+        header.append(self.cancel_button)
+        self.title.set_hexpand(True)
+
+        self.progress = Gtk.ProgressBar()
+        self.status = Gtk.Label(label="Starting...", xalign=0)
+        self.status.add_css_class("dim-label")
+        self.status.set_wrap(True)
+
+        root.append(header)
+        root.append(self.progress)
+        root.append(self.status)
+        self.set_child(root)
+
+    def set_status(self, text):
+        self.status.set_label(text)
+
+    def set_progress(self, fraction):
+        self.progress.set_fraction(max(0, min(1, fraction)))
+
+    def done(self, success):
+        self.cancel_button.set_sensitive(False)
+        self.progress.set_fraction(1 if success else self.progress.get_fraction())
+        self.add_css_class("success" if success else "error")
+
+
+class CoDownWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="co-down")
+        self.set_default_size(720, 500)
+        self.active_rows = set()
+
+        toolbar_view = Adw.ToolbarView()
+
+        headerbar = Adw.HeaderBar()
+        title = Gtk.Label(label="co-down")
+        title.add_css_class("title")
+        headerbar.set_title_widget(title)
+        toolbar_view.add_top_bar(headerbar)
+
+        self.toast_overlay = Adw.ToastOverlay()
+        toolbar_view.set_content(self.toast_overlay)
+        self.set_content(toolbar_view)
+
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        page.set_margin_top(0)
+        page.set_margin_bottom(0)
+        page.set_margin_start(0)
+        page.set_margin_end(0)
+        self.toast_overlay.set_child(page)
+
+        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        controls.add_css_class("input-panel")
+
+        self.url_entry = Gtk.Entry()
+        self.url_entry.set_placeholder_text("Paste URL")
+        self.url_entry.set_hexpand(True)
+        self.url_entry.connect("activate", self.start_downloads)
+
+        self.output_dir = str(Path.home() / "Downloads")
+        self.folder_path_label = Gtk.Label(label=self.output_dir, xalign=0)
+        self.folder_path_label.set_ellipsize(0)
+        self.folder_path_label.add_css_class("dim-label")
+
+        folder_button = Gtk.MenuButton(icon_name="folder-open-symbolic")
+        folder_button.set_tooltip_text("Save folder")
+        folder_button.add_css_class("flat")
+        folder_button.set_popover(self.build_folder_popover())
+
+        self.output_format = "mp3"
+        self.format_button = Gtk.MenuButton(label=self.output_format)
+        self.format_button.add_css_class("format-button")
+        self.format_button.set_popover(self.build_format_popover())
+
+        add_button = Gtk.Button(label="Download")
+        add_button.add_css_class("suggested-action")
+        add_button.connect("clicked", self.start_downloads)
+
+        controls.append(folder_button)
+        controls.append(self.url_entry)
+        controls.append(self.format_button)
+        controls.append(add_button)
+        page.append(controls)
+
+        self.list_box = Gtk.ListBox()
+        self.list_box.add_css_class("boxed-list")
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_vexpand(True)
+        scroller.set_child(self.list_box)
+
+        empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        empty.set_vexpand(True)
+        empty.set_valign(Gtk.Align.CENTER)
+        empty.set_halign(Gtk.Align.CENTER)
+        empty_icon = Gtk.Image(icon_name="folder-download-symbolic")
+        empty_icon.set_pixel_size(56)
+        empty_icon.add_css_class("dim-label")
+        empty_title = Gtk.Label(label="No downloads yet")
+        empty_title.add_css_class("title-3")
+        empty_hint = Gtk.Label(label="Paste a URL above and pick an output format.")
+        empty_hint.add_css_class("dim-label")
+        empty.append(empty_icon)
+        empty.append(empty_title)
+        empty.append(empty_hint)
+
+        self.content_stack = Gtk.Stack()
+        self.content_stack.set_vexpand(True)
+        self.content_stack.add_named(empty, "empty")
+        self.content_stack.add_named(scroller, "downloads")
+        self.content_stack.set_visible_child_name("empty")
+        page.append(self.content_stack)
+
+        self.ensure_tools()
+
+    def ensure_tools(self):
+        missing = [tool for tool in ("yt-dlp", "ffmpeg") if shutil.which(tool) is None]
+        if missing:
+            self.toast_overlay.add_toast(
+                Adw.Toast.new(f"Missing: {', '.join(missing)}. Install it first.")
+            )
+
+    def selected_format(self):
+        return self.output_format
+
+    def build_format_popover(self):
+        popover = Gtk.Popover()
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        root.set_margin_top(6)
+        root.set_margin_bottom(6)
+        root.set_margin_start(6)
+        root.set_margin_end(6)
+
+        for group_index, (group_name, formats) in enumerate(FORMAT_GROUPS.items()):
+            if group_index:
+                root.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+            label = Gtk.Label(label=group_name, xalign=0)
+            label.add_css_class("menu-section")
+            root.append(label)
+
+            for output_format in formats:
+                button = Gtk.Button(label=output_format)
+                button.add_css_class("flat")
+                button.add_css_class("format-menu-item")
+                button.connect("clicked", self.choose_format, output_format, popover)
+                root.append(button)
+
+        popover.set_child(root)
+        return popover
+
+    def build_folder_popover(self):
+        popover = Gtk.Popover()
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        root.set_margin_top(10)
+        root.set_margin_bottom(10)
+        root.set_margin_start(10)
+        root.set_margin_end(10)
+
+        title = Gtk.Label(label="Save to", xalign=0)
+        title.add_css_class("menu-section")
+        root.append(title)
+
+        self.folder_path_label.set_width_chars(34)
+        root.append(self.folder_path_label)
+
+        change_button = Gtk.Button(label="Change folder")
+        change_button.connect("clicked", self.choose_folder)
+        root.append(change_button)
+
+        popover.set_child(root)
+        return popover
+
+    def choose_format(self, _button, output_format, popover):
+        self.output_format = output_format
+        self.format_button.set_label(output_format)
+        popover.popdown()
+
+    def start_downloads(self, *_args):
+        text = self.url_entry.get_text().strip()
+        urls = [text] if text else []
+        if not urls:
+            return
+
+        output_format = self.selected_format()
+        for url in urls:
+            row = DownloadRow(url, output_format)
+            row.cancel_button.connect("clicked", self.cancel_row, row)
+            self.list_box.prepend(row)
+            threading.Thread(target=self.download, args=(row,), daemon=True).start()
+
+        self.content_stack.set_visible_child_name("downloads")
+        self.url_entry.set_text("")
+
+    def cancel_row(self, _button, row):
+        row.cancel_event.set()
+        if row.process and row.process.poll() is None:
+            row.process.terminate()
+        row.set_status("Canceling...")
+
+    def choose_folder(self, _button):
+        dialog = Gtk.FileDialog(title="Choose save folder")
+        dialog.set_initial_folder(Gio.File.new_for_path(self.output_dir))
+        dialog.select_folder(self, None, self.folder_selected)
+
+    def folder_selected(self, dialog, result):
+        try:
+            folder = dialog.select_folder_finish(result)
+        except GLib.Error:
+            return
+        self.output_dir = folder.get_path()
+        self.folder_path_label.set_label(self.output_dir)
+
+    def download(self, row):
+        GLib.idle_add(row.set_status, "Starting...")
+
+        output_template = str(Path(self.output_dir) / "%(title)s.%(ext)s")
+        command = [
+            "yt-dlp",
+            "--newline",
+            "-o",
+            output_template,
+            *FORMATS[row.output_format],
+            row.url,
+        ]
+
+        try:
+            row.process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+        except OSError as err:
+            GLib.idle_add(row.set_status, f"Failed to start: {err}")
+            GLib.idle_add(row.done, False)
+            return
+
+        for line in row.process.stdout:
+            if row.cancel_event.is_set():
+                break
+            line = line.strip()
+            if not line:
+                continue
+            GLib.idle_add(row.set_status, line)
+            percent = self.parse_percent(line)
+            if percent is not None:
+                GLib.idle_add(row.set_progress, percent / 100)
+
+        code = row.process.wait()
+        canceled = row.cancel_event.is_set()
+        if canceled:
+            GLib.idle_add(row.set_status, "Canceled")
+            GLib.idle_add(row.done, False)
+        elif code == 0:
+            GLib.idle_add(row.set_status, f"Saved to {self.output_dir}")
+            GLib.idle_add(row.done, True)
+        else:
+            GLib.idle_add(row.set_status, f"Failed with exit code {code}")
+            GLib.idle_add(row.done, False)
+
+    @staticmethod
+    def parse_percent(line):
+        match = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
+        return float(match.group(1)) if match else None
+
+
+class CoDownApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="dev.iydheko.codown")
+
+    def do_activate(self):
+        css_provider = Gtk.CssProvider()
+        css_provider.load_from_path(str(Path(__file__).with_name("style.css")))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+        window = CoDownWindow(self)
+        window.present()
+
+
+app = CoDownApp()
+app.run()

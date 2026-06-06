@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=co-down
+Comment=GTK wrapper for yt-dlp
+Exec=/home/iydheko/Projects/co-down/co-down
+Icon=folder-download-symbolic
+Terminal=false
+Categories=AudioVideo;Network;GTK;

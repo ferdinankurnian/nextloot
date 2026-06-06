@@ -1,0 +1,31 @@
+# co-down
+
+Small GTK wrapper for `yt-dlp`.
+
+## Features
+
+- Paste a URL and download it immediately.
+- Supports single videos and playlists.
+- Save folder defaults to `~/Downloads`.
+- Output formats: `mp3`, `flac`, `wav`, `m4a`, `opus`, `mp4`, `mkv`, `webm`.
+- Starts every download immediately; no queue or concurrency setting.
+- Uses `ffmpeg` for audio conversion and video merging.
+
+## Run
+
+```sh
+./co-down
+```
+
+## Arch dependencies
+
+```sh
+sudo pacman -S gtk4 libadwaita python-gobject yt-dlp ffmpeg
+```
+
+Optional desktop entry:
+
+```sh
+cp co-down.desktop ~/.local/share/applications/
+chmod +x ./co-down
+```
