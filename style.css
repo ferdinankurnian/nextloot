@@ -10,6 +10,7 @@ window {
   padding: 6px 8px;
   border-radius: 0;
   background: alpha(white, 0.055);
+  border-top: 1px solid alpha(white, 0.11);
   border-bottom: 1px solid alpha(white, 0.07);
 }
 
