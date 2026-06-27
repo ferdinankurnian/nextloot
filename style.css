@@ -24,7 +24,7 @@ window {
 
 .format-menu-item {
   min-width: 96px;
-  min-height: 34px;
+  min-height: 22px;
   padding-left: 10px;
   padding-right: 10px;
 }
@@ -34,9 +34,9 @@ window {
 }
 
 .menu-section {
-  margin: 5px 8px 3px;
+  margin: 1px 8px 0px;
   color: alpha(white, 0.48);
-  font-size: 0.82em;
+  font-size: 0.78em;
   font-weight: 700;
 }
 

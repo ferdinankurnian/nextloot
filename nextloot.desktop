@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=co-down
+Name=nextloot
 Comment=GTK wrapper for yt-dlp
-Exec=/home/iydheko/Projects/co-down/co-down
+Exec=/home/iydheko/Projects/nextloot/nextloot
 Icon=folder-download-symbolic
 Terminal=false
 Categories=AudioVideo;Network;GTK;

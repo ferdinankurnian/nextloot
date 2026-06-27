@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 
+import json
 import re
 import shutil
 import subprocess
 import threading
+import urllib.request
 from pathlib import Path
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, Gio, Gtk
-
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 FORMAT_GROUPS = {
     "Video": ["mp4", "mkv", "webm"],
@@ -29,7 +30,12 @@ RESOLUTIONS = {
     "360p": "bv*[height<=360]+ba/b",
 }
 
-AUDIO_ARTWORK_ARGS = ["--embed-thumbnail", "--embed-metadata", "--convert-thumbnails", "jpg"]
+AUDIO_ARTWORK_ARGS = [
+    "--embed-thumbnail",
+    "--embed-metadata",
+    "--convert-thumbnails",
+    "jpg",
+]
 
 FORMATS = {
     "mp4": ["--merge-output-format", "mp4"],
@@ -107,7 +113,7 @@ class DownloadRow(Gtk.ListBoxRow):
 
 class CoDownWindow(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="co-down")
+        super().__init__(application=app, title="nextloot")
         self.set_default_size(720, 500)
         self.active_rows = set()
         self.reserved_output_paths = set()
@@ -116,7 +122,7 @@ class CoDownWindow(Adw.ApplicationWindow):
         toolbar_view = Adw.ToolbarView()
 
         headerbar = Adw.HeaderBar()
-        title = Gtk.Label(label="co-down")
+        title = Gtk.Label(label="nextloot")
         title.add_css_class("title")
         headerbar.set_title_widget(title)
         toolbar_view.add_top_bar(headerbar)
@@ -186,7 +192,7 @@ class CoDownWindow(Adw.ApplicationWindow):
         empty_icon = Gtk.Image(icon_name="folder-download-symbolic")
         empty_icon.set_pixel_size(56)
         empty_icon.add_css_class("dim-label")
-        empty_title = Gtk.Label(label="No downloads yet")
+        empty_title = Gtk.Label(label="What loot do you have next?")
         empty_title.add_css_class("title-3")
         empty_hint = Gtk.Label(label="Paste a URL above and pick an output format.")
         empty_hint.add_css_class("dim-label")
@@ -215,11 +221,12 @@ class CoDownWindow(Adw.ApplicationWindow):
 
     def build_format_popover(self):
         popover = Gtk.Popover()
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        root.set_margin_top(6)
-        root.set_margin_bottom(6)
-        root.set_margin_start(6)
-        root.set_margin_end(6)
+        popover.set_has_arrow(False)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root.set_margin_top(2)
+        root.set_margin_bottom(2)
+        root.set_margin_start(2)
+        root.set_margin_end(2)
 
         for group_index, (group_name, formats) in enumerate(FORMAT_GROUPS.items()):
             if group_index:
@@ -241,6 +248,7 @@ class CoDownWindow(Adw.ApplicationWindow):
 
     def build_folder_popover(self):
         popover = Gtk.Popover()
+        popover.set_has_arrow(False)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         root.set_margin_top(10)
         root.set_margin_bottom(10)
@@ -263,11 +271,12 @@ class CoDownWindow(Adw.ApplicationWindow):
 
     def build_resolution_popover(self):
         popover = Gtk.Popover()
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        root.set_margin_top(6)
-        root.set_margin_bottom(6)
-        root.set_margin_start(6)
-        root.set_margin_end(6)
+        popover.set_has_arrow(False)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root.set_margin_top(2)
+        root.set_margin_bottom(2)
+        root.set_margin_start(2)
+        root.set_margin_end(2)
 
         for resolution in RESOLUTIONS:
             button = Gtk.Button(label=resolution)
@@ -300,7 +309,9 @@ class CoDownWindow(Adw.ApplicationWindow):
         resolution = self.resolution if output_format in VIDEO_FORMATS else None
         for url in urls:
             row = DownloadRow(url, output_format, resolution)
-            row.cancel_handler_id = row.cancel_button.connect("clicked", self.cancel_row, row)
+            row.cancel_handler_id = row.cancel_button.connect(
+                "clicked", self.cancel_row, row
+            )
             self.list_box.prepend(row)
             threading.Thread(target=self.download, args=(row,), daemon=True).start()
 
@@ -342,16 +353,79 @@ class CoDownWindow(Adw.ApplicationWindow):
     def download(self, row):
         GLib.idle_add(row.set_status, "Starting...")
 
+        if self.is_twitter_url(row.url):
+            self.download_twitter(row)
+            return
+
         format_args = self.format_args(row.output_format, row.resolution)
         output_template = self.unique_output_template(row, format_args)
         command = [
             "yt-dlp",
             "--newline",
+            "--no-playlist",
             "-o",
             output_template,
             *format_args,
             row.url,
         ]
+
+        try:
+            row.process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+        except OSError as err:
+            GLib.idle_add(row.set_status, f"Failed to start: {err}")
+            GLib.idle_add(self.finish_row, row, False)
+            return
+
+        last_line = ""
+        for line in row.process.stdout:
+            if row.cancel_event.is_set():
+                break
+            line = line.strip()
+            if not line:
+                continue
+            last_line = line
+            GLib.idle_add(row.set_status, line)
+            percent = self.parse_percent(line)
+            if percent is not None:
+                GLib.idle_add(row.set_progress, percent / 100)
+
+        code = row.process.wait()
+        canceled = row.cancel_event.is_set()
+        if canceled:
+            GLib.idle_add(row.set_status, "Canceled")
+            GLib.idle_add(self.finish_row, row, False)
+        elif code == 0:
+            GLib.idle_add(row.set_status, f"Saved to {self.output_dir}")
+            GLib.idle_add(self.finish_row, row, True)
+        else:
+            error_msg = last_line if last_line else f"exit code {code}"
+            GLib.idle_add(row.set_status, f"Failed: {error_msg}")
+            GLib.idle_add(self.finish_row, row, False)
+
+    @staticmethod
+    def is_twitter_url(url):
+        return bool(re.match(r"https?://(www\.)?(x|twitter)\.com/", url))
+
+    def download_twitter(self, row):
+        GLib.idle_add(row.set_status, "Fetching video URL...")
+        video_url = self.fetch_fxtwitter_video_url(row.url)
+        if not video_url:
+            GLib.idle_add(
+                row.set_status, "Failed: could not fetch video from this tweet"
+            )
+            GLib.idle_add(self.finish_row, row, False)
+            return
+
+        match = re.search(r"/status/(\d+)", row.url)
+        tweet_id = match.group(1) if match else "unknown"
+        out_path = str(Path(self.output_dir) / f"twitter_{tweet_id}.%(ext)s")
+        command = ["yt-dlp", "--newline", "-o", out_path, video_url]
 
         try:
             row.process = subprocess.Popen(
@@ -378,16 +452,36 @@ class CoDownWindow(Adw.ApplicationWindow):
                 GLib.idle_add(row.set_progress, percent / 100)
 
         code = row.process.wait()
-        canceled = row.cancel_event.is_set()
-        if canceled:
+        if row.cancel_event.is_set():
             GLib.idle_add(row.set_status, "Canceled")
             GLib.idle_add(self.finish_row, row, False)
         elif code == 0:
             GLib.idle_add(row.set_status, f"Saved to {self.output_dir}")
             GLib.idle_add(self.finish_row, row, True)
         else:
-            GLib.idle_add(row.set_status, f"Failed with exit code {code}")
+            GLib.idle_add(row.set_status, "Failed to download video")
             GLib.idle_add(self.finish_row, row, False)
+
+    @staticmethod
+    def fetch_fxtwitter_video_url(url):
+        match = re.match(r"https?://(www\.)?(x|twitter)\.com/\w+/status/(\d+)", url)
+        if not match:
+            return None
+        tweet_id = match.group(3)
+        api_url = f"https://api.fxtwitter.com/i/status/{tweet_id}"
+        try:
+            req = urllib.request.Request(
+                api_url, headers={"User-Agent": "nextloot/1.0"}
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read())
+            videos = data.get("tweet", {}).get("media", {}).get("videos", [])
+            if not videos:
+                return None
+            best = max(videos[0].get("formats", []), key=lambda f: f.get("bitrate", 0))
+            return best.get("url")
+        except Exception:
+            return None
 
     @staticmethod
     def parse_percent(line):
@@ -403,6 +497,7 @@ class CoDownWindow(Adw.ApplicationWindow):
                     "--simulate",
                     "--print",
                     "filename",
+                    "--no-playlist",
                     "-o",
                     base_template,
                     *format_args,
@@ -411,11 +506,14 @@ class CoDownWindow(Adw.ApplicationWindow):
                 check=True,
                 capture_output=True,
                 text=True,
+                timeout=30,
             )
-        except (OSError, subprocess.CalledProcessError):
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return base_template
 
-        filenames = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        filenames = [
+            line.strip() for line in result.stdout.splitlines() if line.strip()
+        ]
         if not filenames:
             return base_template
 
@@ -426,7 +524,9 @@ class CoDownWindow(Adw.ApplicationWindow):
                 return base_template
 
             for index in range(1, 1000):
-                candidate = output_path.with_name(f"{output_path.stem} ({index}){output_path.suffix}")
+                candidate = output_path.with_name(
+                    f"{output_path.stem} ({index}){output_path.suffix}"
+                )
                 if not self.output_path_taken(candidate):
                     self.reserve_output_path(row, candidate)
                     return str(candidate.with_suffix(".%(ext)s"))
@@ -450,7 +550,7 @@ class CoDownWindow(Adw.ApplicationWindow):
 
 class CoDownApp(Adw.Application):
     def __init__(self):
-        super().__init__(application_id="dev.iydheko.codown")
+        super().__init__(application_id="dev.iydheko.nextloot")
 
     def do_activate(self):
         css_provider = Gtk.CssProvider()

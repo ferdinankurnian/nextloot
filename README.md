@@ -1,4 +1,4 @@
-# co-down
+# nextloot
 
 Small GTK wrapper for `yt-dlp`.
 
@@ -16,7 +16,7 @@ Small GTK wrapper for `yt-dlp`.
 ## Run
 
 ```sh
-./co-down
+./nextloot
 ```
 
 ## Arch dependencies
@@ -28,6 +28,6 @@ sudo pacman -S gtk4 libadwaita python-gobject yt-dlp ffmpeg
 Optional desktop entry:
 
 ```sh
-cp co-down.desktop ~/.local/share/applications/
-chmod +x ./co-down
+cp nextloot.desktop ~/.local/share/applications/
+chmod +x ./nextloot
 ```
