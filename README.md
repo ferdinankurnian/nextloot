@@ -1,6 +1,6 @@
 # nextloot
 
-Small GTK wrapper for `yt-dlp`.
+Small GTK wrapper for `yt-dlp` and fxtwitter.
 
 ## Features
 
